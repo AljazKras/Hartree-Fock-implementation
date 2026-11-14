@@ -3,8 +3,22 @@ import numpy as np
 A_B = 1.8897261
 A_N = {"H": 1, "He": 2, "Li": 3, "Be": 4, "B": 5,"C": 6, "N": 7, "O": 8, "F": 9, "Ne": 10}
 rng = np.random.default_rng()
+#https://www.basissetexchange.org STO3G
+ZETA = {
+    "H":  {"1s": 1.24},
+    "He": {"1s": 2.0925},
+    "Li": {"1s": 2.69, "2s": 0.80, "2p": 0.80},
+    "Be": {"1s": 3.68, "2s": 1.15, "2p": 1.15},
+    "B":  {"1s": 4.68, "2s": 1.50, "2p": 1.50},
+    "C":  {"1s": 5.67, "2s": 1.72, "2p": 1.72},
+    "N":  {"1s": 6.67, "2s": 1.95, "2p": 1.95},
+    "O":  {"1s": 7.66, "2s": 2.25, "2p": 2.25},
+    "F":  {"1s": 8.65, "2s": 2.55, "2p": 2.55},
+    "Ne": {"1s": 9.64, "2s": 2.88, "2p": 2.88},
+}
 
 ZETA_SZABO = {"H": {"1s": 1.24}, "He": {"1s": 2.0925}}
+
 STO3G = {
     "1s": {"alpha": [2.22766, 0.405771, 0.109818],
            "coef":  [0.154329, 0.535328, 0.444635]},
@@ -14,17 +28,27 @@ STO3G = {
            "coef":  [0.155916, 0.607684, 0.391957]},
 }
 
-Angular_momentum = { "s": [0,0,0],
-                     "px": [1,0,0],
-                     "py": [0,1,0],
-                     "pz": [0,0,1]}
+Angular_momentum = {
+    "s":   [0, 0, 0],
+    "px":  [1, 0, 0],
+    "py":  [0, 1, 0],
+    "pz":  [0, 0, 1],
+    "dxx": [2, 0, 0],
+    "dyy": [0, 2, 0],
+    "dzz": [0, 0, 2],
+    "dxy": [1, 1, 0],
+    "dxz": [1, 0, 1],
+    "dyz": [0, 1, 1],
+}
 class Basis:
     def __init__(self, center, element, orbital):
         shell = orbital[:2]
         kind = orbital[1:]
         self.center = np.array(center)
-        self.alpha= np.array(STO3G[orbital]["alpha"]) * ZETA_SZABO[element][orbital] ** 2
-        self.coef= np.array(STO3G[orbital]["coef"])
+        self.alpha= np.array(STO3G[shell]["alpha"]) * ZETA[element][shell] ** 2
+        self.coef= np.array(STO3G[shell]["coef"])
+        self.angular = Angular_momentum[kind]
+        self.orbital = orbital
         if "s" in shell:
 
             self.N = (2 * self.alpha / np.pi) ** 0.75
@@ -32,6 +56,10 @@ class Basis:
         elif "p" in shell:
 
             self.N = np.sqrt(4*self.alpha)
+
+        elif "d" in shell:
+            raise ValueError(f"No d orbital support yet")
+
 
 # not the cleanest code
 
@@ -50,7 +78,7 @@ class Nucleus:
 
         if A_N[element] <=2:
             orbitals = ["1s"]
-        elif A_N[element]<=3:
+        elif A_N[element]<=10:
             orbitals = ["1s", "2s", "2px", "2py", "2pz"]
         else:
             raise ValueError(f"{element}: only H–Ne support")
