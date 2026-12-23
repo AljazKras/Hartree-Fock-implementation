@@ -28,6 +28,22 @@ STO3G = {
            "coef":  [0.155916, 0.607684, 0.391957]},
 }
 
+STO6G = {
+    "1s": {"alpha": [23.10303149, 4.235915534, 1.185056519,
+                     0.4070988982, 0.1580884151, 0.06510953954],
+           "coef":  [0.009163596281, 0.04936149294, 0.1685383049,
+                     0.3705627997, 0.4164915298, 0.1303340841]},
+    "2s": {"alpha": [10.30869372, 2.040359519, 0.6341422177,
+                     0.2439773685, 0.1059595374, 0.04856900860],
+           "coef":  [-0.01325278809, -0.04699171014, -0.03378537151,
+                     0.2502417861, 0.5951172526, 0.2407061763]},
+    "2p": {"alpha": [10.30869372, 2.040359519, 0.6341422177,
+                     0.2439773685, 0.1059595374, 0.04856900860],
+           "coef":  [0.003759696623, 0.03767936984, 0.1738967435,
+                     0.4180364347, 0.4258595477, 0.1017082955]},
+}
+
+
 Angular_momentum = {
     "s":   [0, 0, 0],
     "px":  [1, 0, 0],
@@ -41,25 +57,24 @@ Angular_momentum = {
     "dyz": [0, 1, 1],
 }
 class Basis:
-    def __init__(self, center, element, orbital):
+    def __init__(self, center, element, orbital,basis = STO3G):
         shell = orbital[:2]
         kind = orbital[1:]
         self.center = np.array(center)
-        self.alpha= np.array(STO3G[shell]["alpha"]) * ZETA[element][shell] ** 2
-        self.coef= np.array(STO3G[shell]["coef"])
+        self.alpha= np.array(basis[shell]["alpha"]) * ZETA[element][shell] ** 2
+        self.coef= np.array(basis[shell]["coef"])
         self.angular = Angular_momentum[kind]
         self.orbital = orbital
         if "s" in shell:
 
-            self.N = (2 * self.alpha / np.pi) ** 0.75
+            self.N = np.array((2 * self.alpha / np.pi) ** 0.75)
 
         elif "p" in shell:
 
-            self.N = np.sqrt(4*self.alpha)
+            self.N = np.array(np.sqrt(4*self.alpha) *(2 * self.alpha / np.pi) ** 0.75)
 
         elif "d" in shell:
             raise ValueError(f"No d orbital support yet")
-
 
 # not the cleanest code
 
@@ -114,6 +129,12 @@ class System:
 
         if self.electrons % 2 != 0:
             raise ValueError("The number of electrons is not even.")
+
+    def atom_charges(self):
+        return np.array([nuc.charge for nuc in self.nuclei])
+
+    def atom_coords(self):
+        return np.array([nuc.position for nuc in self.nuclei])
 
 
 #xx = System(nuclei = [Nucleus("He", 2, )], electrons = 4, xyz = True)
