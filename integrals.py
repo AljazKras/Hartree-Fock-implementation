@@ -1,24 +1,45 @@
 from molecule import System, Nucleus
 import numpy as np
 import math
+from functools import cache
 import scipy.special
 from scipy.special import comb
 
-HeHH = System(
-    nuclei=[Nucleus("He", position=[0, 0, 0]), Nucleus("Be", position=[1.4632, 0, 0])],
-    electrons=2,
-    xyz=False,
-)
 
-system = HeHH
-alphas = np.array([base.alpha for nuc in system.nuclei for base in nuc.basis])  # (n,3)
-reverse_mapping = np.array(
-    [
-        [f"{nuc.element}{i} {base.orbital}"]
-        for i, nuc in enumerate(system.nuclei)
-        for base in nuc.basis
-    ]
-)
+def boys(n_max, t):
+    a = n_max + 0.5
+    small = t < 1e-8
+    t_safe = np.where(small, 1.0, t)
+    top = 0.5 * scipy.special.gamma(a) * scipy.special.gammainc(a, t_safe) / t_safe**a
+    F = [np.where(small, 1 / (2 * n_max + 1) - t / (2 * n_max + 3), top)]
+    exp_t = np.exp(-t)
+    for n in range(n_max - 1, -1, -1):
+        F.insert(0, (2 * t * F[0] + exp_t) / (2 * n + 1))
+    return F
+
+
+
+TUV = [(t, u, v) for t in range(3) for u in range(3 - t) for v in range(3 - t - u)]
+
+
+def hermite_coulomb(order, p, R):
+    """Returns the function get(t, u, v) for the integrals R_tuv, t + u + v <= order."""
+    X, Y, Z = np.moveaxis(R, -1, 0)
+    F = boys(order, p * np.sum(R**2, axis=-1))
+
+    @cache
+    def get(t, u, v, n=0):
+        if min(t, u, v) < 0:
+            return 0
+        if t > 0:
+            return X * get(t - 1, u, v, n + 1) + (t - 1) * get(t - 2, u, v, n + 1)
+        if u > 0:
+            return Y * get(t, u - 1, v, n + 1) + (u - 1) * get(t, u - 2, v, n + 1)
+        if v > 0:
+            return Z * get(t, u, v - 1, n + 1) + (v - 1) * get(t, u, v - 2, n + 1)
+        return (-2 * p) ** n * F[n]
+
+    return get
 
 
 def intis(system):
@@ -26,6 +47,7 @@ def intis(system):
     def pad(x, n, fill):
         return np.concatenate([x, np.full(n - len(x), fill)])
 
+    # translating into np arrays
     # first there can be more than one orbital per nucleus
     n_max = max(len(b.alpha) for nuc in system.nuclei for b in nuc.basis)
     alphas = np.array(
@@ -43,6 +65,7 @@ def intis(system):
     lmn = np.array(
         [base.angular for nuc in system.nuclei for base in nuc.basis]
     )  # (K, 3)
+
     reverse_mapping = np.array(
         [
             [f"{nuc.element}{i} {base.orbital}"]
@@ -62,7 +85,7 @@ def intis(system):
     dist = np.linalg.norm(diff_vector, axis=-1)  # (n,n) KxK combinations
     sum_alpha = np.add.outer(alphas, alphas).transpose(
         0, 2, 1, 3
-    )  # (K,C,K,C) -> (K,K,C,C)
+    )  # (K,C,K,C) -> (K,K,C,C) # all combinations
     mul_alpha = np.einsum("ab,cd->acbd", alphas, alphas)  # (K,K,C,C)
     mul_w = np.einsum("ab,cd->acbd", w, w)  # (K,K,C,C)
     dist_expanded = dist[:, :, None, None]
@@ -72,17 +95,15 @@ def intis(system):
     b = alphas[None, :, None, :, None]  # (1, K, 1, C, 1)
     diff_vector_expanded = diff_vector.reshape(K, K, 1, 1, 3)  # (K,K,1,1,C)
     # (1,1),(0,1),(1,0),(0,0)
+
     XPA = -b / p5 * diff_vector_expanded  # (K,K,C,C,C)
     XPB = a / p5 * diff_vector_expanded
     la = lmn.reshape(K, 1, 1, 1, 3)
     lb = lmn.reshape(1, K, 1, 1, 3)
-    f = XPA**la * XPB**lb + la * lb / (2 * p5)
-    Sb = (np.pi / sum_alpha) ** (3 / 2) * np.exp(
-        -mul_alpha / sum_alpha * dist_expanded**2
-    )
-    Sbf = Sb.reshape(K, K, C, C, 1) * np.prod(f, axis=-1)[..., None]
 
-    S = np.sum(mul_w * (Sbf[..., 0]), axis=(2, 3))
+    f = XPA**la * XPB**lb + la * lb / (2 * p5) #(K, K, C, C, 3)
+
+
 
     def moment(n, p):
         doublefactorial = {-1: 1, 0: 1, 1: 1, 3: 3, 5: 15}
@@ -100,7 +121,7 @@ def intis(system):
                 eb = np.where(s <= j, j - s, 0)
                 result = result + c * XPA**ea * XPB**eb * moment(r + s, p)
         return result
-
+    # https://arxiv.org/pdf/2007.12057
     def kinetic_1d(i, j, XPA, XPB, p, b):
         return (
             j * (j - 1) * overlap_1d(i, j - 2, XPA, XPB, p)
@@ -108,98 +129,73 @@ def intis(system):
             + 4 * b**2 * overlap_1d(i, j + 2, XPA, XPB, p)
         )
 
-    # kinetic part
-
+    #distance between two gaussians
     Kab = np.exp(-mul_alpha / sum_alpha * dist_expanded**2)
 
-    s1d = overlap_1d(la, lb, XPA, XPB, p5)
+    #1d overlap
+    s1d = overlap_1d(la, lb, XPA, XPB, p5) #(K,K,C,C,3)
+    #1d kinetic
     d1d = kinetic_1d(la, lb, XPA, XPB, p5, b)
 
+    S = np.sum(mul_w * Kab * np.prod(s1d, axis=-1), axis=(2, 3))
+
+    #splitting by axis
     sx, sy, sz = s1d[..., 0], s1d[..., 1], s1d[..., 2]
     dx, dy, dz = d1d[..., 0], d1d[..., 1], d1d[..., 2]
 
     T_prim = -0.5 * Kab * (dx * sy * sz + sx * dy * sz + sx * sy * dz)
+    #normalisation
     T = np.sum(mul_w * T_prim, axis=(2, 3))
 
+    #center of the gaussians
     center_gauss = (
         alphas[:, None, :, None, None] * centers[:, None, None, None, :]
         + alphas[None, :, None, :, None] * centers[None, :, None, None, :]
     ) / (alphas[:, None, :, None, None] + alphas[None, :, None, :, None])
 
-    t = sum_alpha[..., None] * np.sum(
-        (center_gauss[:, :, :, :, None, :] - centers_nuc[None, None, None, None, :, :])
-        ** 2,
-        axis=-1,
+    #McMurchie–Davidson hermite coeficients
+    E = [f, (la * XPB**lb + lb * XPA**la) / (2 * p5), la * lb / (4 * p5**2)]
+
+    E_tuv = mul_w * Kab * np.array(
+        [E[t][..., 0] * E[u][..., 1] * E[v][..., 2] for t, u, v in TUV]
     )
 
-    # limit for the error function is 1
-    def fo(t):
-        Fo = np.ones_like(t)
+    R_nuc = hermite_coulomb(
+        2, sum_alpha[..., None], center_gauss[..., None, :] - centers_nuc
+    )
+    potential = sum(e * (R_nuc(*tuv) @ charges) for e, tuv in zip(E_tuv, TUV))
+    Vne = -np.sum(2 * np.pi / sum_alpha * potential, axis=(2, 3))
 
-        mask_t = t > 1e-10
+    row, col = np.triu_indices(K)
+    n_pair = len(row)
+    p_pair = sum_alpha[row, col].ravel()
+    P_pair = center_gauss[row, col].reshape(-1, 3)
+    E_pair = E_tuv[:, row, col].reshape(len(TUV), -1)
 
-        Fo[mask_t] = (
-            1 / 2 * np.sqrt(np.pi / (t[mask_t])) * scipy.special.erf(np.sqrt(t[mask_t]))
+    p_sum = p_pair[:, None] + p_pair[None, :]
+    p_mul = p_pair[:, None] * p_pair[None, :]
+    R_ee = hermite_coulomb(4, p_mul / p_sum, P_pair[:, None, :] - P_pair[None, :, :])
+    prefactor = 2 * np.pi**2.5 / (p_mul * np.sqrt(p_sum))
+
+    pair_eri = np.zeros((n_pair, n_pair))
+    for e_bra, (t, u, v) in zip(E_pair, TUV):
+        inner = sum(
+            (-1) ** (t2 + u2 + v2) * e_ket * R_ee(t + t2, u + u2, v + v2)
+            for e_ket, (t2, u2, v2) in zip(E_pair, TUV)
         )
-        return Fo
+        term = e_bra[:, None] * prefactor * inner
+        pair_eri += term.reshape(n_pair, C * C, n_pair, C * C).sum(axis=(1, 3))
 
-    Vne = -np.sum(
-        mul_w[..., None]
-        * (2 * np.pi / sum_alpha[..., None])
-        * charges[None, None, None, None, :]
-        * np.exp(
-            -mul_alpha[..., None] / sum_alpha[..., None] * dist_expanded[..., None] ** 2
-        )
-        * fo(t),
-        axis=(2, 3, -1),
-    )
+    pair_index = np.zeros((K, K), dtype=int)
+    pair_index[row, col] = np.arange(n_pair)
+    pair_index[col, row] = np.arange(n_pair)
+    d = pair_eri[pair_index[:, :, None, None], pair_index[None, None, :, :]]
 
-    # 2 electron integrals 11/22, 12/22, 11/12, 12/12 22/11, 22/12
-    # 8 axes
-    # axes: (mu, nu, p, q, lambda, sigma, r, s, xyz)
-    #
-    mul_w_expanded1 = mul_w[None, None, None, None, ...]  # (1,1,1,1,K,K,3,3)
-    mul_w_expanded2 = mul_w[..., None, None, None, None]  # (K,K,3,3,1,1,1,1)
-    mul_w_expanded_mul = mul_w_expanded1 * mul_w_expanded2  # (K,K,3,3,K,K,3,3)
-
-    sum_alpha_1 = sum_alpha[..., None, None, None, None]
-    sum_alpha_2 = sum_alpha[None, None, None, None, ...]
-
-    mul_alpha_1 = mul_alpha[..., None, None, None, None]
-    mul_alpha_2 = mul_alpha[None, None, None, None, ...]
-
-    kab = np.exp(
-        -mul_alpha_1 / sum_alpha_1 * dist_expanded[..., None, None, None, None] ** 2
-    )
-    kcd = np.exp(
-        -mul_alpha_2 / sum_alpha_2 * dist_expanded[None, None, None, None, ...] ** 2
-    )
-    # double electron integral
-    d = np.sum(
-        mul_w_expanded_mul
-        * 2
-        * np.pi**2.5
-        / (sum_alpha_1 * sum_alpha_2 * np.sqrt(sum_alpha_1 + sum_alpha_2))
-        * kab
-        * kcd
-        * fo(
-            sum_alpha_1
-            * sum_alpha_2
-            / (sum_alpha_1 + sum_alpha_2)
-            * np.sum(
-                (
-                    center_gauss[:, :, :, :, None, None, None, None, :]
-                    - center_gauss[None, None, None, None, :, :, :, :, :]
-                )
-                ** 2,
-                axis=-1,
-            )
-        ),
-        axis=(2, 3, 6, 7),
-    )
     dist_nuc_center = np.linalg.norm(
         centers_nuc[:, None, :] - centers_nuc[None, :, :], axis=-1
     )
+
+
     s, U = np.linalg.eigh(S)
     X = U @ np.diag(s**-0.5) @ U.T
     P = np.zeros_like(S)
@@ -207,7 +203,16 @@ def intis(system):
     Vnn = np.zeros_like(dist_nuc_center)
     mask_v = dist_nuc_center != 0
 
+    #nucleii repulsion
     Vnn[mask_v] = charg_ab[mask_v] / dist_nuc_center[mask_v]
     Vnne = np.sum(np.tril(Vnn))  # pretty elegant but useless haha
+
+    # Vnne: nucleus-nucleus repulsion energy (scalar)
+    # d:    two-electron integrals (uv|ls), (K,K,K,K)
+    # S:    overlap matrix, (K,K)
+    # T:    kinetic energy matrix, (K,K)
+    # Vne:  nucleus-electron attraction matrix, (K,K)
+    # X:    orthogonalization matrix S^(-1/2), (K,K)
+    # P:    initial density matrix, all zeros, (K,K)
 
     return Vnne, d, S, T, Vne, X, P

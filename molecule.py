@@ -57,7 +57,7 @@ Angular_momentum = {
     "dyz": [0, 1, 1],
 }
 class Basis:
-    def __init__(self, center, element, orbital,basis = STO3G):
+    def __init__(self, center, element, orbital,basis = STO6G):
         shell = orbital[:2]
         kind = orbital[1:]
         self.center = np.array(center)
@@ -79,7 +79,7 @@ class Basis:
 # not the cleanest code
 
 class Nucleus:
-    def __init__(self, element, charge= None, position: np.ndarray = None):
+    def __init__(self, element, charge= None, position: np.ndarray = None, basis=STO6G):
         self.element = element
         if charge == None:
             self.charge = A_N[element]
@@ -98,7 +98,8 @@ class Nucleus:
         else:
             raise ValueError(f"{element}: only H–Ne support")
 
-        self.basis = [Basis(self.position, self.element, orbital) for orbital in orbitals]
+        self.basis = [Basis(self.position, self.element, orbital, basis)
+                      for orbital in orbitals]
 
 class System:
 

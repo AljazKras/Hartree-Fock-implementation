@@ -4,36 +4,35 @@ from integrals import *
 from grid import molecular_grid
 from dft import eval_ao, xc
 
-
-def diis(Fs, errors):
-    n = len(Fs)
-    B = -np.ones((n + 1, n + 1))
-    B[n, n] = 0
-    B[:n, :n] = [[np.sum(a * b) for b in errors] for a in errors]
-    scale = np.max(np.diag(B)[:n])
-    if scale < 1e-24:
-        return Fs[-1]
-    B[:n, :n] /= scale
-    rhs = np.zeros(n + 1)
-    rhs[n] = -1
-    c = np.linalg.lstsq(B, rhs, rcond=None)[0][:n]
-    return sum(ci * Fi for ci, Fi in zip(c, Fs))
+# counters over all SCF calls, reset with reset_scf_stats()
+scf_stats = {"calls": 0, "failed": 0, "iterations": 0}
 
 
-def SCF(mol, max_iter=1000, method="hf", mix=1.0, tol_P=1e-6, tol_E=1e-8,
-        n_r=100, n_theta=40, n_phi=20, R=20, return_P=False):
+def reset_scf_stats():
+    for key in scf_stats:
+        scf_stats[key] = 0
 
-    if method not in ("hf", "dft"):
+
+def SCF(mol, max_iter=1000, method="HF", mix=1.0, tol_P=1e-6, tol_E=1e-8,
+        n_r=100, n_theta=40, n_phi=20, R=20, return_P=False, previous_p = None):
+
+    method = method.upper()
+    if method not in ("HF", "DFT"):
         raise ValueError(f"Unknown method: {method}")
 
+    scf_stats["calls"] += 1
+
     if isinstance(mol, gto.Mole):
+
         S = mol.intor("int1e_ovlp")
         T = mol.intor("int1e_kin")
         Vne = mol.intor("int1e_nuc")
         ERI = mol.intor("int2e")
         Vnn = mol.energy_nuc()
         n_occ = mol.nelectron // 2
+
     else:
+
         Vnn, ERI, S, T, Vne, _, _ = intis(mol)
         n_occ = mol.electrons // 2
 
@@ -41,31 +40,33 @@ def SCF(mol, max_iter=1000, method="hf", mix=1.0, tol_P=1e-6, tol_E=1e-8,
     s, U = np.linalg.eigh(S)
     X = U @ np.diag(s ** -0.5) @ U.T
 
-    if method == "dft":
+    if method == "DFT":
         pts, w = molecular_grid(mol, n_r, n_theta, n_phi, R)
         ao = eval_ao(mol, pts)
 
-    P = np.zeros_like(S)
+
+
+    if previous_p is not None:
+        P = previous_p
+    else:
+        P = np.zeros_like(S)
+
     E_old = 0.0
+
     E = []
-    Fs, errors = [], []
+
     for it in range(max_iter):
         J = np.einsum("uvls,ls->uv", ERI, P)
 
-        if method == "hf":
+        if method == "HF":
             V = -0.5 * np.einsum("ulvs,ls->uv", ERI, P)
-            E_x = 0.5 * np.sum(P * V)
+            Ex = 0.5 * np.sum(P * V)
         else:
-            E_x, V = xc(P, ao, w)
+            Ex, V = xc(P, ao, w)
 
         F = H + J + V
-        E_el = np.sum(P * H) + 0.5 * np.sum(P * J) + E_x
+        E_el = np.sum(P * H) + 0.5 * np.sum(P * J) + Ex
         E.append(E_el + Vnn)
-
-        if it > 0:
-            Fs = (Fs + [F])[-8:]
-            errors = (errors + [X.T @ (F @ P @ S - S @ P @ F) @ X])[-8:]
-            F = diis(Fs, errors)
 
         eps, C_prime = np.linalg.eigh(X.T @ F @ X)
         C = X @ C_prime
@@ -78,7 +79,10 @@ def SCF(mol, max_iter=1000, method="hf", mix=1.0, tol_P=1e-6, tol_E=1e-8,
         P = P_new if it == 0 else mix * P_new + (1 - mix) * P
         E_old = E_el
     else:
+        scf_stats["failed"] += 1
         print(f"WARNING: {method} SCF not converged in {max_iter} iterations")
+
+    scf_stats["iterations"] += it + 1
 
     E_tot = E_el + Vnn
     if return_P:
@@ -88,5 +92,5 @@ def SCF(mol, max_iter=1000, method="hf", mix=1.0, tol_P=1e-6, tol_E=1e-8,
     return E_tot, E, C, eps, P
 
 
-def KS(mol, max_iter=200, mix=1.0, tol_P=1e-8, tol_E=1e-10, **kwargs):
+def KS(mol, max_iter=200, mix=0.5, tol_P=1e-8, tol_E=1e-10, **kwargs):
     return SCF(mol, max_iter, "dft", mix, tol_P, tol_E, **kwargs)
