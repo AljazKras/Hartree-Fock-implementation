@@ -7,7 +7,7 @@ import matplotlib.pyplot as plt
 from ase import Atoms
 from matplotlib.animation import FuncAnimation
 from pyscf.data import elements
-from molecule import System, Nucleus, STO3G, STO6G, A_N
+from molecule import System, Nucleus, STO3G, STO6G, BASIS_631G, BASIS_321G, A_N
 
 BTOA = 0.529177
 AMU = 1822.888486
@@ -18,15 +18,18 @@ basis_set = "STO6G"
 
 
 def from_pyscf(mol, basis=STO6G):
-    nuclei = [Nucleus(mol.atom_pure_symbol(i), position=mol.atom_coord(i), basis=basis)
-              for i in range(mol.natm)]
+    nuclei = [
+        Nucleus(mol.atom_pure_symbol(i), position=mol.atom_coord(i), basis=basis)
+        for i in range(mol.natm)
+    ]
     return System(nuclei, charge=mol.charge)
 
 
-BASES = {"sto-3g": STO3G, "sto-6g": STO6G}
+BASES = {"sto-3g": STO3G, "sto-6g": STO6G, "6-31g": BASIS_631G, "3-21g": BASIS_321G}
 
 
 # helpers that work for both gto.Mole and System
+
 
 def with_coords(mol, coords):
     """copy of the molecule with new coordinates (N,3) in Bohr"""
@@ -91,12 +94,22 @@ def print_scf_stats(step, steps):
     calls, failed = scf_stats["calls"], scf_stats["failed"]
     mean = scf_stats["iterations"] / max(calls, 1)
     # tqdm.write does not break the progress bar
-    tqdm.write(f"korak {step}/{steps}: SCF klicev {calls}, "
-               f"neskonvergiranih {failed}, povprecno {mean:.1f} iteracij")
+    tqdm.write(
+        f"korak {step}/{steps}: SCF klicev {calls}, "
+        f"neskonvergiranih {failed}, povprecno {mean:.1f} iteracij"
+    )
 
 
-def velocity_verlet(mol, steps=200, dt=0.001, v0=None, dampen=1, method=SCF, manual_implementation = False,
-                    stats_every=10):
+def velocity_verlet(
+    mol,
+    steps=200,
+    dt=0.001,
+    v0=None,
+    dampen=1,
+    method=SCF,
+    manual_implementation=False,
+    stats_every=10,
+):
     """stats_every: print SCF statistics every that many steps (and after the last), 0 = never"""
 
     reset_scf_stats()
@@ -138,20 +151,20 @@ def velocity_verlet(mol, steps=200, dt=0.001, v0=None, dampen=1, method=SCF, man
 
     return t, np.array(traj), np.array(E_pot), np.array(E_kin), Ps
 
+
 if __name__ == "__main__":
 
     mol = systems.systems(4)
 
-
     # t, traj, E_pot, E_kin, Ps = velocity_verlet(mol, steps=20, dt=10.0)
 
     t, traj, E_pot, E_kin, Ps = velocity_verlet(
-        mol, steps=2, dt=10, v0=None, dampen=1, method=KS, manual_implementation = True
+        mol, steps=2, dt=10, v0=None, dampen=1, method=KS, manual_implementation=True
     )
 
     simboli = symbols(mol)
     slike = [Atoms(simboli, positions=R * BTOA) for R in traj]
-    #view(slike)
+    # view(slike)
 
     fig, ax = plt.subplots(2, 1, sharex=True)
     ax[0].plot(E_pot - E_pot[-1], "o-")
@@ -182,7 +195,9 @@ if __name__ == "__main__":
         ax.clear()
         ao = eval_ao(with_coords(mol, traj[i]), pts)
         rho = np.einsum("pu,uv,pv->p", ao, Ps[i], ao).reshape(X.shape)
-        ax.contourf(X, Y, np.log10(rho + 1e-10), levels=levels, cmap="viridis", extend="both")
+        ax.contourf(
+            X, Y, np.log10(rho + 1e-10), levels=levels, cmap="viridis", extend="both"
+        )
         ax.scatter(traj[i][:, 0], traj[i][:, 1], c="red", s=30)
         ax.set_aspect("equal")
         ax.set_title(f"step {i}")

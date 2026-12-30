@@ -18,7 +18,6 @@ def boys(n_max, t):
     return F
 
 
-
 TUV = [(t, u, v) for t in range(3) for u in range(3 - t) for v in range(3 - t - u)]
 
 
@@ -101,9 +100,7 @@ def intis(system):
     la = lmn.reshape(K, 1, 1, 1, 3)
     lb = lmn.reshape(1, K, 1, 1, 3)
 
-    f = XPA**la * XPB**lb + la * lb / (2 * p5) #(K, K, C, C, 3)
-
-
+    f = XPA**la * XPB**lb + la * lb / (2 * p5)  # (K, K, C, C, 3)
 
     def moment(n, p):
         doublefactorial = {-1: 1, 0: 1, 1: 1, 3: 3, 5: 15}
@@ -121,6 +118,7 @@ def intis(system):
                 eb = np.where(s <= j, j - s, 0)
                 result = result + c * XPA**ea * XPB**eb * moment(r + s, p)
         return result
+
     # https://arxiv.org/pdf/2007.12057
     def kinetic_1d(i, j, XPA, XPB, p, b):
         return (
@@ -129,35 +127,37 @@ def intis(system):
             + 4 * b**2 * overlap_1d(i, j + 2, XPA, XPB, p)
         )
 
-    #distance between two gaussians
+    # distance between two gaussians
     Kab = np.exp(-mul_alpha / sum_alpha * dist_expanded**2)
 
-    #1d overlap
-    s1d = overlap_1d(la, lb, XPA, XPB, p5) #(K,K,C,C,3)
-    #1d kinetic
+    # 1d overlap
+    s1d = overlap_1d(la, lb, XPA, XPB, p5)  # (K,K,C,C,3)
+    # 1d kinetic
     d1d = kinetic_1d(la, lb, XPA, XPB, p5, b)
 
     S = np.sum(mul_w * Kab * np.prod(s1d, axis=-1), axis=(2, 3))
 
-    #splitting by axis
+    # splitting by axis
     sx, sy, sz = s1d[..., 0], s1d[..., 1], s1d[..., 2]
     dx, dy, dz = d1d[..., 0], d1d[..., 1], d1d[..., 2]
 
     T_prim = -0.5 * Kab * (dx * sy * sz + sx * dy * sz + sx * sy * dz)
-    #normalisation
+    # normalisation
     T = np.sum(mul_w * T_prim, axis=(2, 3))
 
-    #center of the gaussians
+    # center of the gaussians
     center_gauss = (
         alphas[:, None, :, None, None] * centers[:, None, None, None, :]
         + alphas[None, :, None, :, None] * centers[None, :, None, None, :]
     ) / (alphas[:, None, :, None, None] + alphas[None, :, None, :, None])
 
-    #McMurchie–Davidson hermite coeficients
+    # McMurchie–Davidson hermite coeficients
     E = [f, (la * XPB**lb + lb * XPA**la) / (2 * p5), la * lb / (4 * p5**2)]
 
-    E_tuv = mul_w * Kab * np.array(
-        [E[t][..., 0] * E[u][..., 1] * E[v][..., 2] for t, u, v in TUV]
+    E_tuv = (
+        mul_w
+        * Kab
+        * np.array([E[t][..., 0] * E[u][..., 1] * E[v][..., 2] for t, u, v in TUV])
     )
 
     R_nuc = hermite_coulomb(
@@ -195,7 +195,6 @@ def intis(system):
         centers_nuc[:, None, :] - centers_nuc[None, :, :], axis=-1
     )
 
-
     s, U = np.linalg.eigh(S)
     X = U @ np.diag(s**-0.5) @ U.T
     P = np.zeros_like(S)
@@ -203,7 +202,7 @@ def intis(system):
     Vnn = np.zeros_like(dist_nuc_center)
     mask_v = dist_nuc_center != 0
 
-    #nucleii repulsion
+    # nucleii repulsion
     Vnn[mask_v] = charg_ab[mask_v] / dist_nuc_center[mask_v]
     Vnne = np.sum(np.tril(Vnn))  # pretty elegant but useless haha
 

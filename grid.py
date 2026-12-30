@@ -2,6 +2,7 @@ import numpy as np
 from pyscf.dft import radi, gen_grid
 import matplotlib.pyplot as plt
 from systems import systems
+
 # https://en.wikipedia.org/wiki/Gaussian_quadrature
 
 # Build an integration grid in which the points are arranged smartly around the
@@ -30,6 +31,7 @@ def n_point(n, Z):
 
 
 # radial part
+
 
 # uniformly distributed points
 def radial_uniform(n, r_min=1e-5, r_max=20, R=1):
@@ -197,8 +199,10 @@ def draw_grids():
         "log": grid_3d(radial_log, n, n_phi, r_min=1e-2, r_max=r_show),
         "Gauss–Chebyshev": grid_3d(radial_cheb, n, n_phi, R=1.0),
         # 110 directions closest to 128
-        "Chebyshev + Lebedev": (*lebedev_grid(n, 110, R=1.0), radial_cheb(n, R=1.0)[0],
-                                ),
+        "Chebyshev + Lebedev": (
+            *lebedev_grid(n, 110, R=1.0),
+            radial_cheb(n, R=1.0)[0],
+        ),
     }
 
     fig = plt.figure(figsize=(18, 6))
@@ -257,7 +261,6 @@ def plot_molecular_grid(mol, n_r=300, n_phi=50, margin=3.0, w_min=1e-6, show=Tru
 
 
 if __name__ == "__main__":
-    #draw_grids()
-
+    # draw_grids()
 
     plot_molecular_grid(systems(1))

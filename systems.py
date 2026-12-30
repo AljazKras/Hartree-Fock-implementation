@@ -1,9 +1,10 @@
 from pyscf import gto
 
-def systems(r = 1):
 
-    #Szabo reference HeH+
-    if r ==10:
+def systems(r=1):
+
+    # Szabo reference HeH+
+    if r == 10:
         mol = gto.M(
             atom="""
             He  0.000000  0.000000  0.000000
@@ -31,7 +32,8 @@ def systems(r = 1):
                 C 0 0 0
                 N 0 0 1.156""",
             unit="Bohr",
-            basis="sto-3g",)
+            basis="sto-3g",
+        )
     elif r == 3:
         mol = gto.M(
             atom="""
@@ -39,8 +41,9 @@ def systems(r = 1):
             H  -1.430429   1.107157   0.000000
             """,
             unit="Bohr",
-            charge = 0,
-            basis="sto-3g",)
+            charge=0,
+            basis="sto-3g",
+        )
     elif r == 5:
         mol = gto.M(
             atom="""
@@ -50,8 +53,9 @@ def systems(r = 1):
             H  -1.430429   -1.107157   0.000000
             """,
             unit="Bohr",
-            charge = 0,
-            basis="sto-3g",)
+            charge=0,
+            basis="sto-3g",
+        )
     elif r == 4:
         mol = gto.M(
             atom="""
@@ -79,7 +83,6 @@ def systems(r = 1):
             unit="Bohr",
             basis="sto-3g",
         )
-
 
     else:
         raise ValueError(f"Unknown system: {r}")
