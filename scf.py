@@ -141,6 +141,7 @@ if __name__ == "__main__":
     }
     repeats = 5
     rows = []
+    energy_rows = []
     for name, basis in bases.items():
         system = from_pyscf(mol, basis)
         times = []
@@ -149,6 +150,7 @@ if __name__ == "__main__":
             E_tot, E, C, eps, P, rho = SCF(system, method="DFT")
             times.append(time.perf_counter() - start)
             rows.append([name, len(P), run + 1, len(E), E_tot, times[-1]])
+        energy_rows += [[name, i + 1, e] for i, e in enumerate(E)]
         print(f"{name}: {np.mean(times):.4f} +- {np.std(times):.4f} s")
         plt.scatter([name] * repeats, times, color="C0", alpha=0.5)
         plt.scatter(name, np.mean(times), color="red", marker="_", s=400)
@@ -156,6 +158,8 @@ if __name__ == "__main__":
     os.makedirs("data", exist_ok=True)
     df = pd.DataFrame(rows, columns=["basis", "K", "run", "iterations", "E_tot", "time_s"])
     df.to_csv("data/scf_times_HeH+.csv", index=False)
+    df_E = pd.DataFrame(energy_rows, columns=["basis", "iteration", "E"])
+    df_E.to_csv("data/scf_energies_HeH+.csv", index=False)
 
     plt.yscale("log")
     plt.xlabel("basis")
