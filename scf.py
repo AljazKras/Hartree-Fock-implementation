@@ -60,7 +60,8 @@ def SCF(
 
     H = T + Vne
     s, U = np.linalg.eigh(S)
-    X = U @ np.diag(s**-0.5) @ U.T
+    keep = s > 1e-6
+    X = U[:, keep] * s[keep] ** -0.5
 
     if method == "DFT":
         pts, w = molecular_grid(mol, n_r, n_theta, n_phi, R)
@@ -124,16 +125,40 @@ def KS(mol, max_iter=200, mix=0.5, tol_P=1e-8, tol_E=1e-10, **kwargs):
 
 
 if __name__ == "__main__":
+    import os
+    import time
     import matplotlib.pyplot as plt
+    import pandas as pd
     from systems import systems
 
     mol = systems(10)
-    E_tot, E, C, eps, P, rho = SCF(from_pyscf(mol, STO6G), max_iter=1000, return_P=False, method="DFT")
-    pts, w = molecular_grid(mol, 100, 40, 20, 20)
-    print(np.sum(w * rho))
-    error = np.abs(np.array(E[:-1]) - E[-1])
-    plt.scatter(range(len(error)), error)
+    bases = {
+        "STO-3G": STO3G,
+        "STO-6G": STO6G,
+        "3-21G": BASIS_321G,
+        "6-31G": BASIS_631G,
+        "SCALED": SCALED_BASIS,
+    }
+    repeats = 5
+    rows = []
+    for name, basis in bases.items():
+        system = from_pyscf(mol, basis)
+        times = []
+        for run in range(repeats):
+            start = time.perf_counter()
+            E_tot, E, C, eps, P, rho = SCF(system, method="DFT")
+            times.append(time.perf_counter() - start)
+            rows.append([name, len(P), run + 1, len(E), E_tot, times[-1]])
+        print(f"{name}: {np.mean(times):.4f} +- {np.std(times):.4f} s")
+        plt.scatter([name] * repeats, times, color="C0", alpha=0.5)
+        plt.scatter(name, np.mean(times), color="red", marker="_", s=400)
+
+    os.makedirs("data", exist_ok=True)
+    df = pd.DataFrame(rows, columns=["basis", "K", "run", "iterations", "E_tot", "time_s"])
+    df.to_csv("data/scf_times_HeH+.csv", index=False)
+
     plt.yscale("log")
-    plt.xlabel("iteration")
-    plt.ylabel("|E - E_final| / hartree")
+    plt.xlabel("basis")
+    plt.ylabel("SCF convergence time / s")
+    plt.title(f"HeH+, {repeats} runs, red = mean")
     plt.show()

@@ -50,7 +50,7 @@ class Basis:
     def __init__(self, center, l, alpha, coef, orbital):
         self.center = np.array(center)
         self.alpha = np.array(alpha)
-        self.angular = Angular_momentum[orbital[1:]]
+        self.angular = Angular_momentum[orbital.lstrip("0123456789")]
         self.orbital = orbital
         self.N = (2 * self.alpha / np.pi) ** 0.75 * (4 * self.alpha) ** (l / 2)
 

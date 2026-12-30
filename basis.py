@@ -1,3 +1,6 @@
+import numpy as np
+
+
 ZETA = {
     "H": {"1s": 1.24},
     "He": {"1s": 2.0925},
@@ -27,6 +30,10 @@ STO3G = {
         "coef": [0.155916, 0.607684, 0.391957],
     },
 }
+
+
+
+
 
 STO6G = {
     "1s": {
@@ -280,3 +287,10 @@ BASIS_321G = {
         (1, [0.60625], [1.0]),
     ],
 }
+#brute force basis
+
+SCALED_BASIS = {
+    el: [(l, 2**k * np.array(a), c) for k in range(-3,7) for l, a, c in BASIS_631G[el]]
+    for el in ["H", "He"]
+}
+
