@@ -3,15 +3,19 @@ from pyscf import gto
 from integrals import *
 from grid import molecular_grid
 from dft import eval_ao, xc
-
+from molecule import *
 # counters over all SCF calls, reset with reset_scf_stats()
 scf_stats = {"calls": 0, "failed": 0, "iterations": 0}
-
+BASES = {"sto-3g": STO3G, "sto-6g": STO6G}
 
 def reset_scf_stats():
     for key in scf_stats:
         scf_stats[key] = 0
 
+def from_pyscf(mol, basis=STO6G):
+    nuclei = [Nucleus(mol.atom_pure_symbol(i), position=mol.atom_coord(i), basis=basis)
+              for i in range(mol.natm)]
+    return System(nuclei, charge=mol.charge)
 
 def SCF(mol, max_iter=1000, method="HF", mix=1.0, tol_P=1e-6, tol_E=1e-8,
         n_r=100, n_theta=40, n_phi=20, R=20, return_P=False, previous_p = None):
@@ -87,10 +91,30 @@ def SCF(mol, max_iter=1000, method="HF", mix=1.0, tol_P=1e-6, tol_E=1e-8,
     E_tot = E_el + Vnn
     if return_P:
         return E_tot, P
-    if isinstance(mol, gto.Mole):
-        return E_tot
+
+    # K = number of basis functions, energies in hartree
+    # E_tot: total energy (electrons + nuclear repulsion)
+    # E:     list of total energies, one per iteration
+    # C:     (K, K) orbital coefficients, column i is the i-th molecular orbital
+    # eps:   (K,) orbital energies, ascending; the first n_occ are occupied
+    # P:     (K, K) density matrix, P = 2 * C_occ @ C_occ.T
     return E_tot, E, C, eps, P
 
 
 def KS(mol, max_iter=200, mix=0.5, tol_P=1e-8, tol_E=1e-10, **kwargs):
     return SCF(mol, max_iter, "dft", mix, tol_P, tol_E, **kwargs)
+
+
+if __name__ == "__main__":
+    import matplotlib.pyplot as plt
+    from systems import systems
+
+    mol = systems(10)
+    E_tot, E, C, eps, P = SCF(from_pyscf(mol,STO6G), max_iter=1000, return_P=False)
+
+    error = np.abs(np.array(E[:-1]) - E[-1])
+    plt.scatter(range(len(error)), error)
+    plt.yscale("log")
+    plt.xlabel("iteration")
+    plt.ylabel("|E - E_final| / hartree")
+    plt.show()

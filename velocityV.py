@@ -138,55 +138,55 @@ def velocity_verlet(mol, steps=200, dt=0.001, v0=None, dampen=1, method=SCF, man
 
     return t, np.array(traj), np.array(E_pot), np.array(E_kin), Ps
 
+if __name__ == "__main__":
+
+    mol = systems.systems(4)
 
 
-mol = systems.systems(4)
+    # t, traj, E_pot, E_kin, Ps = velocity_verlet(mol, steps=20, dt=10.0)
 
+    t, traj, E_pot, E_kin, Ps = velocity_verlet(
+        mol, steps=2, dt=10, v0=None, dampen=1, method=KS, manual_implementation = True
+    )
 
-# t, traj, E_pot, E_kin, Ps = velocity_verlet(mol, steps=20, dt=10.0)
+    simboli = symbols(mol)
+    slike = [Atoms(simboli, positions=R * BTOA) for R in traj]
+    #view(slike)
 
-t, traj, E_pot, E_kin, Ps = velocity_verlet(
-    mol, steps=2, dt=10, v0=None, dampen=1, method=KS
-)
+    fig, ax = plt.subplots(2, 1, sharex=True)
+    ax[0].plot(E_pot - E_pot[-1], "o-")
+    ax[0].set_ylabel("E − E_min / hartree")
+    ax[1].axhline(4.5e-4, ls="--", c="gray")
+    ax[1].set_ylabel("max |F|")
+    ax[1].set_xlabel("korak")
+    plt.show()
 
-simboli = symbols(mol)
-slike = [Atoms(simboli, positions=R * BTOA) for R in traj]
-#view(slike)
+    z0 = traj[0][0, 2]
+    # window centered on the molecule, covers all atoms in the whole trajectory
+    margin = 4.0  # bohr
+    xy_min = traj[:, :, :2].min(axis=(0, 1)) - margin
+    xy_max = traj[:, :, :2].max(axis=(0, 1)) + margin
+    x = np.linspace(xy_min[0], xy_max[0], 150)
+    y = np.linspace(xy_min[1], xy_max[1], 150)
+    X, Y = np.meshgrid(x, y)
+    pts = np.column_stack([X.ravel(), Y.ravel(), np.full(X.size, z0)])
+    levels = np.linspace(-4, 0.5, 60)
 
-fig, ax = plt.subplots(2, 1, sharex=True)
-ax[0].plot(E_pot - E_pot[-1], "o-")
-ax[0].set_ylabel("E − E_min / hartree")
-ax[1].axhline(4.5e-4, ls="--", c="gray")
-ax[1].set_ylabel("max |F|")
-ax[1].set_xlabel("korak")
-plt.show()
+    width, height = xy_max - xy_min
+    scale = 7 / max(width, height)  # figure follows the shape of the window
+    fig, ax = plt.subplots(
+        figsize=(width * scale + 1, height * scale + 1), layout="constrained"
+    )
 
-z0 = traj[0][0, 2]
-# window centered on the molecule, covers all atoms in the whole trajectory
-margin = 4.0  # bohr
-xy_min = traj[:, :, :2].min(axis=(0, 1)) - margin
-xy_max = traj[:, :, :2].max(axis=(0, 1)) + margin
-x = np.linspace(xy_min[0], xy_max[0], 150)
-y = np.linspace(xy_min[1], xy_max[1], 150)
-X, Y = np.meshgrid(x, y)
-pts = np.column_stack([X.ravel(), Y.ravel(), np.full(X.size, z0)])
-levels = np.linspace(-4, 0.5, 60)
+    def frame(i):
+        ax.clear()
+        ao = eval_ao(with_coords(mol, traj[i]), pts)
+        rho = np.einsum("pu,uv,pv->p", ao, Ps[i], ao).reshape(X.shape)
+        ax.contourf(X, Y, np.log10(rho + 1e-10), levels=levels, cmap="viridis", extend="both")
+        ax.scatter(traj[i][:, 0], traj[i][:, 1], c="red", s=30)
+        ax.set_aspect("equal")
+        ax.set_title(f"step {i}")
 
-width, height = xy_max - xy_min
-scale = 7 / max(width, height)  # figure follows the shape of the window
-fig, ax = plt.subplots(
-    figsize=(width * scale + 1, height * scale + 1), layout="constrained"
-)
-
-def frame(i):
-    ax.clear()
-    ao = eval_ao(with_coords(mol, traj[i]), pts)
-    rho = np.einsum("pu,uv,pv->p", ao, Ps[i], ao).reshape(X.shape)
-    ax.contourf(X, Y, np.log10(rho + 1e-10), levels=levels, cmap="viridis", extend="both")
-    ax.scatter(traj[i][:, 0], traj[i][:, 1], c="red", s=30)
-    ax.set_aspect("equal")
-    ax.set_title(f"step {i}")
-
-ani = FuncAnimation(fig, frame, frames=len(Ps), interval=100)
-ani.save("density.gif", writer="pillow")
-plt.show()
+    ani = FuncAnimation(fig, frame, frames=len(Ps), interval=100)
+    ani.save("density.gif", writer="pillow")
+    plt.show()

@@ -1,7 +1,21 @@
 from pyscf import gto
 
 def systems(r = 1):
-    if r == 1:
+
+    #Szabo reference HeH+
+    if r ==10:
+        mol = gto.M(
+            atom="""
+            He  0.000000  0.000000  0.000000
+            H   0.000000  0.000000  1.463200
+            """,
+            unit="Bohr",
+            basis="sto-3g",
+            charge=1,
+            spin=0,
+        )
+
+    elif r == 1:
         mol = gto.M(
             atom="""
             O   0.000000   0.000000   0.000000
